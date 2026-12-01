@@ -3,6 +3,8 @@ package regolith
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"io/fs"
 	"os"
@@ -586,6 +588,35 @@ func CopyFile(source, target string) error {
 	return copyFile(source, target, !IsExperimentEnabled(NoSync))
 }
 
+// writeCopy does what CopyFile does with the content of the source that was
+// already read.
+func writeCopy(source string, data []byte, target string) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return burrito.WrapErrorf(err, osMkdirError, target)
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		return burrito.WrapErrorf(err, osStatErrorAny, source)
+	}
+	dstF, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
+	if err != nil {
+		return burrito.WrapErrorf(err, osCreateError, target)
+	}
+	defer dstF.Close()
+	if _, err = dstF.Write(data); err != nil {
+		return burrito.WrapErrorf(err, fileWriteError, target)
+	}
+	if !IsExperimentEnabled(NoSync) {
+		if err = dstF.Sync(); err != nil {
+			return burrito.WrapErrorf(err, fileWriteError, target)
+		}
+	}
+	if err = os.Chtimes(target, time.Now(), info.ModTime()); err != nil {
+		return burrito.WrapErrorf(err, osChtimesError, target)
+	}
+	return nil
+}
+
 func copyFile(source, target string, flush bool) error {
 	// Make parent directory of target
 	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
@@ -1064,12 +1095,15 @@ func SyncDirectories(
 					return nil
 				}
 				srcHash := ""
+				var srcData []byte
 				if ExportHashes != nil {
 					var err error
-					srcHash, err = hashFile(srcPath)
+					srcData, err = os.ReadFile(srcPath)
 					if err != nil {
 						return burrito.WrapErrorf(err, fileReadError, srcPath)
 					}
+					sum := sha256.Sum256(srcData)
+					srcHash = hex.EncodeToString(sum[:])
 					if dstMeta != nil && exportedFileIsCurrent(dstPath, dstMeta, srcHash) {
 						ExportHashSkipped.Add(1)
 						return nil
@@ -1082,7 +1116,11 @@ func SyncDirectories(
 						return burrito.WrapErrorf(err, osRemoveError, dstPath)
 					}
 				}
-				if err := CopyFile(srcPath, dstPath); err != nil {
+				if ExportHashes != nil {
+					if err := writeCopy(srcPath, srcData, dstPath); err != nil {
+						return err
+					}
+				} else if err := CopyFile(srcPath, dstPath); err != nil {
 					return err
 				}
 				cache.invalidate(dstPath)
