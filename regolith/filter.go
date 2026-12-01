@@ -350,6 +350,9 @@ var filterInstallerFactories = map[string]filterInstallerFactory{
 // and obj as the JSON definition of the filter. The rootId should be the same
 // as id if the filter is not a remote filter.
 func FilterInstallerFromObject(id, rootId string, obj map[string]any) (FilterInstaller, error) {
+	delete(CacheableFilters, id)
+	delete(FilterStaticInputs, id)
+	delete(FilterExtraInputs, id)
 	if cacheable, _ := obj["cacheable"].(bool); cacheable {
 		CacheableFilters[id] = true
 	}

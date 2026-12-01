@@ -104,8 +104,11 @@ func DistrustCaches(context *RunContext) {
 }
 
 func DumpFileStates(dotRegolithPath string) error {
-	if TmpState == nil {
+	if TmpState == nil || !IsExperimentEnabled(FilterCache) {
 		return nil
+	}
+	if err := os.MkdirAll(filepath.Join(dotRegolithPath, "cache"), 0755); err != nil {
+		return err
 	}
 	data, _ := json.Marshal(TmpState)
 	if err := os.WriteFile(filepath.Join(dotRegolithPath, tmpStatePath), data, 0644); err != nil {
@@ -331,7 +334,11 @@ func filterIdentity(filter FilterRunner, context RunContext) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			result += identity + "\n"
+			disabled, err := child.IsDisabled(context)
+			if err != nil {
+				return "", burrito.WrapErrorf(err, "Failed to check if filter is disabled")
+			}
+			result += fmt.Sprintf("%s disabled=%v\n", identity, disabled)
 		}
 		return result, nil
 	case *RemoteFilter:
@@ -355,6 +362,17 @@ func filterIdentity(filter FilterRunner, context RunContext) (string, error) {
 
 // cacheMembers returns the filters cached together: the filters of an async
 // group or the filter itself.
+// staticDeclarations describes the "inputs" and "extraInputs" lists of the
+// filter definitions, which are a part of what the cached output depends on.
+func staticDeclarations(filter FilterRunner) string {
+	result := ""
+	for _, member := range cacheMembers(filter) {
+		inputs, ok := FilterStaticInputs[member.GetId()]
+		result += fmt.Sprintf(" inputs=%v %q extraInputs=%q", ok, inputs, FilterExtraInputs[member.GetId()])
+	}
+	return result
+}
+
 func cacheMembers(filter FilterRunner) []FilterRunner {
 	if f, ok := filter.(*AsyncFilter); ok {
 		return f.AsyncFilters
@@ -395,8 +413,20 @@ func declaredInputs(filter FilterRunner) []string {
 }
 
 func replayFilterOutput(stateDir, absTmpPath string, state filterCacheState) error {
+	for _, path := range state.Deleted {
+		target := filepath.Join(absTmpPath, path)
+		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+			return burrito.WrapErrorf(err, osRemoveError, target)
+		}
+		delete(TmpState, path)
+	}
 	for path, hash := range state.Outputs {
 		target := filepath.Join(absTmpPath, path)
+		if info, err := os.Stat(target); err == nil && info.IsDir() {
+			if err := os.RemoveAll(target); err != nil {
+				return burrito.WrapErrorf(err, osRemoveError, target)
+			}
+		}
 		if err := copyFile(filepath.Join(stateDir, "outputs", path), target, false); err != nil {
 			return burrito.PassError(err)
 		}
@@ -405,13 +435,6 @@ func replayFilterOutput(stateDir, absTmpPath string, state filterCacheState) err
 			return burrito.WrapErrorf(err, osStatErrorAny, target)
 		}
 		TmpState[path] = tmpFile{info.Size(), info.ModTime().UnixNano(), hash}
-	}
-	for _, path := range state.Deleted {
-		target := filepath.Join(absTmpPath, path)
-		if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
-			return burrito.WrapErrorf(err, osRemoveError, target)
-		}
-		delete(TmpState, path)
 	}
 	return nil
 }
@@ -496,6 +519,7 @@ func RunFilterCached(filter FilterRunner, context RunContext) (bool, error) {
 	if err != nil {
 		return false, burrito.PassError(err)
 	}
+	identity += staticDeclarations(filter)
 
 	var old filterCacheState
 	data, err := os.ReadFile(filepath.Join(stateDir, "state.json"))
@@ -532,7 +556,7 @@ func RunFilterCached(filter FilterRunner, context RunContext) (bool, error) {
 	TmpStateFresh = true
 	state := filterCacheState{Outputs: map[string]string{}, Deleted: []string{}}
 	for path, file := range TmpState {
-		if old, ok := before[path]; !ok || old.Hash != file.Hash {
+		if old, ok := before[path]; !ok || old.Hash != file.Hash || old.ModTime != file.ModTime {
 			state.Outputs[path] = file.Hash
 		}
 	}

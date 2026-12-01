@@ -366,6 +366,7 @@ start:
 	}
 	// Run the profile
 	interrupted, err := RunProfileImpl(context)
+	FilterStateRoot = ""
 	if err != nil {
 		return burrito.PassError(err)
 	}
