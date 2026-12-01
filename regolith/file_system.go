@@ -3,6 +3,8 @@ package regolith
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"io/fs"
 	"os"
@@ -583,6 +585,39 @@ func AreFilesEqual(a, b string) (bool, error) {
 // CopyFile copies a file from source to target. If it's necessary it creates
 // the target directory.
 func CopyFile(source, target string) error {
+	return copyFile(source, target, !IsExperimentEnabled(NoSync))
+}
+
+// writeCopy does what CopyFile does with the content of the source that was
+// already read.
+func writeCopy(source string, data []byte, target string) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return burrito.WrapErrorf(err, osMkdirError, target)
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		return burrito.WrapErrorf(err, osStatErrorAny, source)
+	}
+	dstF, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
+	if err != nil {
+		return burrito.WrapErrorf(err, osCreateError, target)
+	}
+	defer dstF.Close()
+	if _, err = dstF.Write(data); err != nil {
+		return burrito.WrapErrorf(err, fileWriteError, target)
+	}
+	if !IsExperimentEnabled(NoSync) {
+		if err = dstF.Sync(); err != nil {
+			return burrito.WrapErrorf(err, fileWriteError, target)
+		}
+	}
+	if err = os.Chtimes(target, time.Now(), info.ModTime()); err != nil {
+		return burrito.WrapErrorf(err, osChtimesError, target)
+	}
+	return nil
+}
+
+func copyFile(source, target string, flush bool) error {
 	// Make parent directory of target
 	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 		return burrito.WrapErrorf(err, osMkdirError, target)
@@ -610,8 +645,10 @@ func CopyFile(source, target string) error {
 		return burrito.WrapErrorf(err, fileWriteError, target)
 	}
 
-	if err = dstF.Sync(); err != nil {
-		return burrito.WrapErrorf(err, fileWriteError, target)
+	if flush {
+		if err = dstF.Sync(); err != nil {
+			return burrito.WrapErrorf(err, fileWriteError, target)
+		}
 	}
 
 	if err = os.Chtimes(target, time.Now(), info.ModTime()); err != nil {
@@ -1057,18 +1094,43 @@ func SyncDirectories(
 				if !needsCopy {
 					return nil
 				}
+				srcHash := ""
+				var srcData []byte
+				if ExportHashes != nil {
+					var err error
+					srcData, err = os.ReadFile(srcPath)
+					if err != nil {
+						return burrito.WrapErrorf(err, fileReadError, srcPath)
+					}
+					sum := sha256.Sum256(srcData)
+					srcHash = hex.EncodeToString(sum[:])
+					if dstMeta != nil && exportedFileIsCurrent(dstPath, dstMeta, srcHash) {
+						ExportHashSkipped.Add(1)
+						return nil
+					}
+					ExportHashCopied.Add(1)
+				}
 				Logger.Debugf("SYNC: Copying file %s to %s", srcPath, dstPath)
 				if dstMeta != nil {
 					if err := os.Remove(dstPath); err != nil {
 						return burrito.WrapErrorf(err, osRemoveError, dstPath)
 					}
 				}
-				if err := CopyFile(srcPath, dstPath); err != nil {
+				if ExportHashes != nil {
+					if err := writeCopy(srcPath, srcData, dstPath); err != nil {
+						return err
+					}
+				} else if err := CopyFile(srcPath, dstPath); err != nil {
 					return err
 				}
 				cache.invalidate(dstPath)
 				if makeReadOnly {
 					os.Chmod(dstPath, 0444)
+				}
+				if ExportHashes != nil {
+					if err := rememberExportedFile(dstPath, srcHash); err != nil {
+						return burrito.WrapErrorf(err, osStatErrorAny, dstPath)
+					}
 				}
 				return nil
 			})

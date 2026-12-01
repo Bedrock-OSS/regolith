@@ -128,6 +128,9 @@ func getPathHashes(root string) (map[string]string, error) {
 			if data.Name() == ".ignoreme" || data.Name() == "lockfile.txt" { // Ignored file
 				return nil
 			}
+			if data.IsDir() && data.Name() == "filter_state" { // The cache folders of the filters
+				return filepath.SkipDir
+			}
 			relPath, err := filepath.Rel(root, path)
 			if err != nil {
 				return err

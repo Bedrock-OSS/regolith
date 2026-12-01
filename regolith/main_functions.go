@@ -322,6 +322,9 @@ func Run(profileName string, extraFilterArgs []string, debug bool, env string, u
 		return burrito.WrapError(sessionLockErr, acquireSessionLockError)
 	}
 	defer func() { sessionLockErr = unlockSession() }()
+	if StaleSession {
+		DistrustCaches(context)
+	}
 	// Run the profile
 	err = RunProfile(*context)
 	if err != nil {
@@ -347,6 +350,9 @@ func Watch(profileName string, extraFilterArgs []string, debug bool, env string,
 		return burrito.WrapError(sessionLockErr, acquireSessionLockError)
 	}
 	defer func() { sessionLockErr = unlockSession() }()
+	if StaleSession {
+		DistrustCaches(context)
+	}
 	// Setup the channel for stopping the watching
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)

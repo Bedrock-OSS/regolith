@@ -2,6 +2,7 @@ package regolith
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/Bedrock-OSS/go-burrito/burrito"
@@ -349,6 +350,28 @@ var filterInstallerFactories = map[string]filterInstallerFactory{
 // and obj as the JSON definition of the filter. The rootId should be the same
 // as id if the filter is not a remote filter.
 func FilterInstallerFromObject(id, rootId string, obj map[string]any) (FilterInstaller, error) {
+	delete(CacheableFilters, id)
+	delete(FilterStaticInputs, id)
+	delete(FilterExtraInputs, id)
+	if cacheable, _ := obj["cacheable"].(bool); cacheable {
+		CacheableFilters[id] = true
+	}
+	if inputs, ok := obj["inputs"].([]any); ok {
+		FilterStaticInputs[id] = []string{}
+		for _, input := range inputs {
+			FilterStaticInputs[id] = append(FilterStaticInputs[id], fmt.Sprint(input))
+		}
+	}
+	if extraInputs, ok := obj["extraInputs"].([]any); ok {
+		FilterExtraInputs[id] = []string{}
+		for _, input := range extraInputs {
+			path, err := filepath.Abs(fmt.Sprint(input))
+			if err != nil {
+				return nil, burrito.WrapErrorf(err, filepathAbsError, input)
+			}
+			FilterExtraInputs[id] = append(FilterExtraInputs[id], path)
+		}
+	}
 	runWith, _ := obj["runWith"].(string)
 	if runWith == "nodejs" {
 		userConfig, err := getCombinedUserConfig()
