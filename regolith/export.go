@@ -327,6 +327,9 @@ func ExportProject(ctx RunContext) error {
 		}
 	}
 
+	if IsExperimentEnabled(ExportHash) {
+		LoadExportHashes(dotRegolithPath)
+	}
 	for i, exportTarget := range activeTargets {
 		// Symlink export already placed files for the only active target.
 		if useSymlink && i == 0 {
@@ -342,6 +345,13 @@ func ExportProject(ctx RunContext) error {
 			if err != nil {
 				return burrito.PassError(err)
 			}
+		}
+	}
+	if ExportHashes != nil {
+		err = DumpExportHashes(dotRegolithPath)
+		ExportHashes = nil
+		if err != nil {
+			return burrito.WrapError(err, "Failed to save the hashes of exported files.")
 		}
 	}
 	// Export data once (not per target)

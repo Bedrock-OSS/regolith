@@ -351,11 +351,16 @@ start:
 		}
 	}
 
+	FilterStateRoot, err = filepath.Abs(filepath.Join(context.DotRegolithPath, filterStatePath))
+	if err != nil {
+		return burrito.WrapErrorf(err, filepathAbsError, context.DotRegolithPath)
+	}
 	// Prepare tmp files
 	err = SetupTmpFiles(context)
 	if err != nil {
 		return burrito.WrapErrorf(err, setupTmpFilesError, context.DotRegolithPath)
 	}
+	TmpStateFresh = false
 	if context.IsInterrupted() {
 		goto start
 	}
@@ -366,6 +371,9 @@ start:
 	}
 	if interrupted {
 		goto start
+	}
+	if err := DumpFileStates(context.DotRegolithPath); err != nil {
+		return burrito.WrapErrorf(err, fileWriteError, tmpStatePath)
 	}
 	// Export files
 	Logger.Info("Moving files to target directory.")
@@ -431,7 +439,7 @@ func RunProfileImpl(context RunContext) (bool, error) {
 
 		// Run the filter in watch mode
 		start := time.Now()
-		interrupted, err := filter.Run(context)
+		interrupted, err := RunFilterCached(filter, context)
 		Logger.Debugf("Executed in %s", time.Since(start))
 		if err != nil {
 			return false, burrito.WrapErrorf(err, filterRunnerRunError, filter.GetId())

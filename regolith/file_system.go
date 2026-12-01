@@ -583,6 +583,10 @@ func AreFilesEqual(a, b string) (bool, error) {
 // CopyFile copies a file from source to target. If it's necessary it creates
 // the target directory.
 func CopyFile(source, target string) error {
+	return copyFile(source, target, !IsExperimentEnabled(NoSync))
+}
+
+func copyFile(source, target string, flush bool) error {
 	// Make parent directory of target
 	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
 		return burrito.WrapErrorf(err, osMkdirError, target)
@@ -610,8 +614,10 @@ func CopyFile(source, target string) error {
 		return burrito.WrapErrorf(err, fileWriteError, target)
 	}
 
-	if err = dstF.Sync(); err != nil {
-		return burrito.WrapErrorf(err, fileWriteError, target)
+	if flush {
+		if err = dstF.Sync(); err != nil {
+			return burrito.WrapErrorf(err, fileWriteError, target)
+		}
 	}
 
 	if err = os.Chtimes(target, time.Now(), info.ModTime()); err != nil {
@@ -1057,6 +1063,19 @@ func SyncDirectories(
 				if !needsCopy {
 					return nil
 				}
+				srcHash := ""
+				if ExportHashes != nil {
+					var err error
+					srcHash, err = hashFile(srcPath)
+					if err != nil {
+						return burrito.WrapErrorf(err, fileReadError, srcPath)
+					}
+					if dstMeta != nil && exportedFileIsCurrent(dstPath, dstMeta, srcHash) {
+						ExportHashSkipped.Add(1)
+						return nil
+					}
+					ExportHashCopied.Add(1)
+				}
 				Logger.Debugf("SYNC: Copying file %s to %s", srcPath, dstPath)
 				if dstMeta != nil {
 					if err := os.Remove(dstPath); err != nil {
@@ -1069,6 +1088,11 @@ func SyncDirectories(
 				cache.invalidate(dstPath)
 				if makeReadOnly {
 					os.Chmod(dstPath, 0444)
+				}
+				if ExportHashes != nil {
+					if err := rememberExportedFile(dstPath, srcHash); err != nil {
+						return burrito.WrapErrorf(err, osStatErrorAny, dstPath)
+					}
 				}
 				return nil
 			})

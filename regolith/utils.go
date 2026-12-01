@@ -175,6 +175,13 @@ func RunSubProcess(command string, args []string, filterDir string, workingDir s
 			err1,
 			"Failed to create FILTER_DIR and ROOT_DIR environment variables.")
 	}
+	if FilterStateRoot != "" {
+		cacheDir := FilterStateDir(outputLabel)
+		if err := os.MkdirAll(cacheDir, 0755); err != nil {
+			return burrito.WrapErrorf(err, osMkdirError, cacheDir)
+		}
+		env = append(env, "FILTER_CACHE_DIR="+cacheDir)
+	}
 	cmd := NewCommand(command, args, workingDir, outputLabel)
 	cmd.Env = env
 	return cmd.Run()
@@ -277,6 +284,10 @@ func GetDotRegolith(projectRoot string) (string, error) {
 // acquireSessionLock creates a lock file in specified directory and
 // returns a function that releases the lock.
 // The path should point to the .regolith directory.
+// StaleSession tells that the session_lock file of a previous run was still
+// there, so that run didn't end properly.
+var StaleSession bool
+
 func acquireSessionLock(dotRegolithPath string) (func() error, error) {
 	// Create dotRegolithPath if it doesn't exist
 	err := os.MkdirAll(dotRegolithPath, 0755)
@@ -292,11 +303,13 @@ func acquireSessionLock(dotRegolithPath string) (func() error, error) {
 	if err != nil {
 		return nil, burrito.WrapError(err, "Could not create session_lock file.")
 	}
+	_, statErr := os.Stat(sessionLockPath)
 	err = sessionLock.TryLock()
 	if err != nil {
 		return nil, burrito.WrapError(
 			err, "Could not lock the session_lock file. Is another instance of regolith running?")
 	}
+	StaleSession = statErr == nil
 	unlockFunc := func() error {
 		return sessionLock.Unlock()
 	}
