@@ -22,6 +22,20 @@
 - The value preposition for Regolith is that it allows many tools, in many languages and pay-structures to work together in a single, unified compilation flow. 
 - Hobbiests can use the [Standard Library ⇗](https://github.com/Bedrock-OSS/regolith-filters), or write their own filters. Marketplace teams can write proprietary filters, or internal filters.
 
+## 👨‍💻 Users of Regolith
+Regolith is used in production by multiple Maretplace teams:
+- [ASCENT](https://www.minecraft.net/en-us/marketplace/creator/ascent)
+- [CodeStudios](https://www.minecraft.net/en-us/marketplace/creator/codestudios)
+- [Cubical](https://www.minecraft.net/en-us/marketplace/creator/cubical)
+- [HorizonBlocks](https://www.minecraft.net/en-us/marketplace/creator/horizonblocks)
+- [Maca Designs](https://www.minecraft.net/en-us/marketplace/creator/maca-designs)
+- [Shapescape](https://www.minecraft.net/en-us/marketplace/creator/shapescape)
+- [Simply Brilliant](https://www.minecraft.net/en-us/marketplace/creator/simply-brilliant)
+- [Square Dreams](https://www.minecraft.net/en-us/marketplace/creator/square-dreams)
+- [Tsunami Studios](https://www.minecraft.net/en-us/marketplace/creator/tsunami-studios)
+- [Vatonage](https://www.minecraft.net/en-us/marketplace/creator/vatonage)
+- [XP GAMES](https://www.minecraft.net/en-us/marketplace/creator/xp-games)
+
 
 # 💻 Regolith Development
 
